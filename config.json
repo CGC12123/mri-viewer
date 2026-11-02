@@ -1,0 +1,16 @@
+{
+  "datasets": [
+    {
+      "id": "curated",
+      "name": "tumor_dsc_fuzhou_postprocess",
+      "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/data/tumor_dsc_fuzhou_postprocess"
+    },
+    {
+      "id": "processed",
+      "name": "tumor_dsc_fuzhou",
+      "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/data/tumor_dsc_fuzhou"
+    }
+  ],
+  "host": "0.0.0.0",
+  "port": 8765
+}

@@ -2,13 +2,13 @@
   "datasets": [
     {
       "id": "curated",
-      "name": "tumor_dsc_fuzhou_postprocess",
-      "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/data/tumor_dsc_fuzhou_postprocess"
+      "name": "tumor_dsc_v6",
+      "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/data/tumor_dsc_v6"
     },
     {
-      "id": "processed",
-      "name": "tumor_dsc_fuzhou",
-      "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/data/tumor_dsc_fuzhou"
+      "id": "v5",
+      "name": "tumor_dsc_v5_2",
+      "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/data/tumor_dsc_v5_2"
     }
   ],
   "host": "0.0.0.0",

@@ -11,6 +11,15 @@
       "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/data/tumor_dsc_v5_2"
     }
   ],
+  "inference_sources": [
+    {"id": "unet", "name": "UNet", "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/runs/baseline_unet_test_20261105-171728-235047/inference"},
+    {"id": "unetpp", "name": "UNet++", "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/runs/baseline_unetpp_test_20261103-202955-641816/inference"},
+    {"id": "unet_2_5d", "name": "2.5D UNet", "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/runs/baseline_unet_2_5d_test_20261105-204926-130658/inference"},
+    {"id": "swin_unet", "name": "Swin UNet", "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/runs/baseline_swin_unet_test_20261106-001601-493428/inference"},
+    {"id": "pix2pix", "name": "Pix2Pix", "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/runs/baseline_pix2pix_test_20261106-034113-307838/inference"},
+    {"id": "attention_unet", "name": "Attention UNet", "root": "/DATA2024/cgc/Library/PINN_syn_DSC_para/runs/baseline_attention_unet_test_20261106-070503-838816/inference"}
+  ],
+  "browse_roots": ["/DATA2024/cgc", "/DATA_Inter/cgc"],
   "host": "0.0.0.0",
   "port": 8765
 }

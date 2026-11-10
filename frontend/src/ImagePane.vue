@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { SlidersHorizontal, LoaderCircle, AlertCircle } from '@lucide/vue'
 
-const props = defineProps({ dataset: String, caseKey: String, info: Object, modality: String, channel: Number, axis: String, index: Number, cursor: Object, crosshair: Boolean, zoom: Number, pan: Object })
+const props = defineProps({ dataset: String, caseKey: String, info: Object, modality: String, channel: Number, axis: String, index: Number, cursor: Object, crosshair: Boolean, zoom: Number, pan: Object, task: String, source: String, label: String, filePath: String })
 const emit = defineEmits(['update:modality', 'update:channel', 'step', 'zoom', 'pan', 'cursor'])
 const viewport = ref(null)
 const canvas = ref(null)
@@ -81,7 +81,10 @@ async function load() {
   const volumeKey = `${props.dataset}/${props.caseKey}/${props.modality}/${props.channel}`
   try {
     const params = new URLSearchParams({ modality: props.modality, channel: String(props.channel), axis: props.axis, index: String(props.index) })
-    const response = await fetch(`/api/datasets/${props.dataset}/cases/${props.caseKey}/slice?${params}`, { signal: controller.signal })
+    const path = props.filePath ? '/api/files/slice' : props.task ? `/api/tasks/${props.task}/cases/${props.caseKey}/slice` : `/api/datasets/${props.dataset}/cases/${props.caseKey}/slice`
+    if (props.filePath) params.set('path', props.filePath)
+    if (props.task) params.set('source', props.source)
+    const response = await fetch(`${path}?${params}`, { signal: controller.signal })
     if (!response.ok) throw new Error((await response.json()).detail || '读取影像失败')
     const buffer = await response.arrayBuffer()
     if (version !== requestVersion) return
@@ -151,7 +154,7 @@ function wheel(event) {
   if (event.ctrlKey || event.metaKey) emit('zoom', Math.max(0.25, Math.min(8, props.zoom * Math.exp(-event.deltaY * 0.003))))
   else if (event.deltaY !== 0) emit('step', event.deltaY > 0 ? 1 : -1)
 }
-watch(() => [props.dataset, props.caseKey, props.modality, props.channel, props.axis, props.index], load, { immediate: true })
+watch(() => [props.dataset, props.caseKey, props.task, props.source, props.filePath, props.modality, props.channel, props.axis, props.index], load, { immediate: true })
 watch(() => [bounds.lower, bounds.upper, map.value], draw)
 onMounted(() => {
   observer = new ResizeObserver(entries => {
@@ -166,7 +169,8 @@ onUnmounted(() => { controller?.abort(); observer?.disconnect() })
 <template>
   <section class="image-pane" :data-modality="modality">
     <div class="pane-toolbar">
-      <select :value="modality" @change="changeModality" :aria-label="`模态 ${modality}`" class="modality-select"><option v-for="item in info.modalities" :key="item.name" :value="item.name">{{ item.name }}</option></select>
+      <span v-if="label" class="modality-select">{{ label }} · {{ modality }}</span>
+      <select v-else :value="modality" @change="changeModality" :aria-label="`模态 ${modality}`" class="modality-select"><option v-for="item in info.modalities" :key="item.name" :value="item.name">{{ item.name }}</option></select>
       <select v-if="available?.channels > 1" :value="channel" @change="emit('update:channel', Number($event.target.value))" aria-label="IVIM b 值" class="channel-select"><option v-for="(_, i) in available.channels" :key="i" :value="i">{{ available.bvalues.length ? `b=${available.bvalues[i]}` : `通道 ${i + 1}` }}</option></select>
       <span class="pane-value">{{ currentValue === null ? '' : precision(currentValue) }}</span>
       <button class="icon-button" @click="settings = !settings" :class="{ active: settings }" :aria-label="`${modality} 显示设置`" title="显示设置"><SlidersHorizontal :size="15" /></button>

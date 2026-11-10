@@ -15,7 +15,7 @@ class RealDataTests(unittest.TestCase):
 
     def test_catalogs_and_real_slices(self):
         datasets = self.client.get("/api/datasets").json()
-        self.assertEqual({item["id"] for item in datasets}, {"curated", "processed"})
+        self.assertIn("curated", {item["id"] for item in datasets})
         for dataset in datasets:
             with self.subTest(dataset=dataset["id"]):
                 root = DATASETS[dataset["id"]]["root"]

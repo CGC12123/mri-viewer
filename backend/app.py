@@ -111,6 +111,22 @@ def add_inference_source(body: SourceInput):
     return item
 
 
+@app.delete("/api/inference-sources/{source}")
+def remove_inference_source(source: str):
+    item = next((item for item in STATE["sources"] if item["id"] == source), None)
+    if item is None:
+        raise HTTPException(404, "推理结果目录不存在")
+    STATE["sources"].remove(item)
+    for task in STATE["tasks"]:
+        task["sources"] = [value for value in task["sources"] if value != source]
+        for matches in task["matches"].values():
+            matches.pop(source, None)
+        for reviews in task.get("reviews", {}).values():
+            reviews.pop(source, None)
+    save_state()
+    return {"id": source}
+
+
 @app.get("/api/inference-sources/{source}/cases")
 def inference_cases(source: str):
     return scan_source(source)

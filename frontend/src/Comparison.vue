@@ -22,8 +22,8 @@ const filteredCases = computed(() => availableCases.value.filter(item => item.ca
 const displayedInputs = computed(() => inputs.value.filter(name => info.value?.modalities.some(item => item.name === name)))
 const displayedSources = computed(() => sources.value.filter(item => task.value?.sources.includes(item.id)))
 let version = 0
-async function api(path, body, method = 'POST') {
-  const response = await fetch(path, body === undefined ? {} : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
+  const response = await fetch(path, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!response.ok) { const result = await response.json(); throw new Error(typeof result.detail === 'string' ? result.detail : '请求失败') }
   return response.json()
 }
@@ -73,7 +73,6 @@ async function loadDataset() {
   await loadCase()
 }
 async function saveConfiguration(close = true) {
-  if (!enabled.value.length) throw new Error('请选择至少一种对比方法')
   for (const source of sources.value) {
     if (source.changed) {
       await api(`/api/inference-sources/${source.id}`, { name: source.name, root: source.root }, 'PUT')
@@ -90,6 +89,20 @@ async function addSource() {
   await api('/api/inference-sources', { name: newName.value, root: newRoot.value })
   sources.value = await api('/api/inference-sources'); newName.value = ''; newRoot.value = ''
   await refreshSources(); suggestMatches()
+}
+async function removeSource(source) {
+  if (!window.confirm(`去除方法「${source.name}」？这会删除所有数据集中的方法配置、病例对应关系和评分，保留原始影像文件。`)) return
+  await api(`/api/inference-sources/${source.id}`, undefined, 'DELETE')
+  sources.value = sources.value.filter(item => item.id !== source.id)
+  enabled.value = enabled.value.filter(id => id !== source.id)
+  delete scans.value[source.id]
+  for (const entry of Object.values(matches.value)) delete entry[source.id]
+  if (task.value) {
+    task.value.sources = task.value.sources.filter(id => id !== source.id)
+    for (const entry of Object.values(task.value.matches)) delete entry[source.id]
+  }
+  if (!availableCases.value.some(entry => entry.key === selected.value)) selected.value = availableCases.value[0]?.key || ''
+  await loadCase()
 }
 async function addReferenceDataset() {
   const result = await api('/api/datasets', { name: referenceName.value, root: referenceRoot.value })
@@ -122,7 +135,7 @@ onMounted(() => run(async () => {
         <section v-for="parameter in ['CBV', 'CBF']" :key="parameter" class="inference-row"><div class="row-heading">{{ parameter }}</div><div class="row-images" :style="{ '--columns': displayedSources.length + 1 }"><ImagePane v-if="info.modalities.some(item => item.name === parameter)" :key="`${selected}-${parameter}-gt`" :dataset="dataset" :case-key="selected" :info="info" :axis="axis" :index="slice" :cursor="cursor" :crosshair="true" :zoom="zoom" :pan="pan" :modality="parameter" :channel="0" :label="`${parameter} GT`" @step="step" @zoom="zoom = $event" @pan="Object.assign(pan, $event)" @cursor="Object.assign(cursor, $event)" /><div v-else class="comparison-missing">{{ parameter }} GT 缺失</div><template v-for="source in displayedSources" :key="source.id"><ImagePane v-if="task.matches[selected]?.[source.id]" :key="`${task.id}-${selected}-${parameter}-${source.id}`" :dataset="dataset" :case-key="selected" :info="info" :axis="axis" :index="slice" :cursor="cursor" :crosshair="true" :zoom="zoom" :pan="pan" :modality="parameter" :channel="0" :task="task.id" :source="source.id" :label="source.name" @step="step" @zoom="zoom = $event" @pan="Object.assign(pan, $event)" @cursor="Object.assign(cursor, $event)" /><div v-else class="comparison-missing">{{ source.name }}：病例尚未对应</div></template></div></section>
       </div><div v-else class="workspace-state">{{ busy ? '正在读取影像…' : '没有可匹配的测试推理病例' }}</div><footer class="slice-bar"><span>切片 {{ info ? slice + 1 : '—' }} / {{ info ? maximum + 1 : '—' }}</span><input v-model.number="slice" type="range" min="0" :max="maximum" class="slice-slider" :disabled="!info" /><span>{{ Math.round(zoom * 100) }}%</span></footer></main>
     </div>
-    <Transition name="config-slide"><div v-if="settings" class="inference-settings"><header><strong>推理数据配置</strong><button @click="emit('update:settings', false)">关闭</button></header><div class="settings-content"><h3>参考数据集</h3><select v-model="dataset" @change="run(loadDataset)"><option v-for="item in datasets" :key="item.id" :value="item.id">{{ item.name }}</option></select><label>添加参考数据集<input v-model="referenceName" placeholder="数据集名称" /><input v-model="referenceRoot" placeholder="包含 cases.json 的数据集目录" /></label><button @click="picker = 'dataset'">选择数据集目录</button><button @click="run(addReferenceDataset)">添加并使用</button><h3>输入影像</h3><label v-for="item in info?.modalities || []" :key="item.name" class="settings-check"><input v-model="inputs" type="checkbox" :value="item.name" />{{ item.name }}</label><h3>对比方法</h3><section v-for="source in sources" :key="source.id" class="source-config"><label class="settings-check"><input v-model="enabled" type="checkbox" :value="source.id" /><input v-model="source.name" aria-label="方法名称" @input="source.changed = true" /></label><input v-model="source.root" aria-label="推理结果路径" @input="source.changed = true" /><button @click="picker = source.id">选择目录</button><span>{{ scans[source.id]?.length || 0 }} 个病例</span><label>当前病例对应<select v-if="selected && matches[selected]" v-model="matches[selected][source.id]"><option value="">未对应</option><option v-for="entry in scans[source.id] || []" :key="entry.key" :value="entry.key">{{ entry.key }}</option></select></label></section><h3>添加方法</h3><input v-model="newName" placeholder="方法名称" /><input v-model="newRoot" placeholder="inference 目录路径" /><button @click="picker = 'new'">选择目录</button><button @click="run(addSource)">添加方法</button></div><footer><button @click="run(async () => { await saveConfiguration(false); await refreshSources(); suggestMatches() })">刷新读取</button><button @click="run(() => saveConfiguration())">保存配置</button></footer></div></Transition>
+    <Transition name="config-slide"><div v-if="settings" class="inference-settings"><header><strong>推理数据配置</strong><button @click="emit('update:settings', false)">关闭</button></header><div class="settings-content"><h3>参考数据集</h3><select v-model="dataset" @change="run(loadDataset)"><option v-for="item in datasets" :key="item.id" :value="item.id">{{ item.name }}</option></select><label>添加参考数据集<input v-model="referenceName" placeholder="数据集名称" /><input v-model="referenceRoot" placeholder="包含 cases.json 的数据集目录" /></label><button @click="picker = 'dataset'">选择数据集目录</button><button @click="run(addReferenceDataset)">添加并使用</button><h3>输入影像</h3><label v-for="item in info?.modalities || []" :key="item.name" class="settings-check"><input v-model="inputs" type="checkbox" :value="item.name" />{{ item.name }}</label><h3>对比方法</h3><section v-for="source in sources" :key="source.id" class="source-config"><label class="settings-check"><input v-model="enabled" type="checkbox" :value="source.id" /><input v-model="source.name" aria-label="方法名称" @input="source.changed = true" /></label><input v-model="source.root" aria-label="推理结果路径" @input="source.changed = true" /><button @click="picker = source.id">选择目录</button><button :disabled="busy" @click="run(() => removeSource(source))">去除方法</button><span>{{ scans[source.id]?.length || 0 }} 个病例</span><label>当前病例对应<select v-if="selected && matches[selected]" v-model="matches[selected][source.id]"><option value="">未对应</option><option v-for="entry in scans[source.id] || []" :key="entry.key" :value="entry.key">{{ entry.key }}</option></select></label></section><h3>添加方法</h3><input v-model="newName" placeholder="方法名称" /><input v-model="newRoot" placeholder="inference 目录路径" /><button @click="picker = 'new'">选择目录</button><button @click="run(addSource)">添加方法</button></div><footer><button @click="run(async () => { await saveConfiguration(false); await refreshSources(); suggestMatches() })">刷新读取</button><button @click="run(() => saveConfiguration())">保存配置</button></footer></div></Transition>
     <FolderPicker v-if="picker" @close="picker = ''" @choose="choosePath" />
   </div>
 </template>

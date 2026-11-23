@@ -1,13 +1,21 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { Search, RotateCcw, Crosshair, ChevronLeft, ChevronRight, LoaderCircle, Scan, AlertCircle } from '@lucide/vue'
+import { LoaderCircle, Scan, AlertCircle } from '@lucide/vue'
+import CaseSidebar from './CaseSidebar.vue'
 import ImagePane from './ImagePane.vue'
+import SliceBar from './SliceBar.vue'
+import WorkspaceTools from './WorkspaceTools.vue'
+import { handleWorkspaceKey } from './workspaceKeys.js'
+
+const props = defineProps({ active: Boolean, sidebar: Boolean })
+defineEmits(['close-sidebar'])
 
 const datasets = ref([])
 const dataset = ref('curated')
 const cases = ref([])
 const selected = ref('')
 const query = ref('')
+const categoryFilter = ref('')
 const info = ref(null)
 const error = ref('')
 const busy = ref(false)
@@ -21,16 +29,15 @@ const axisIndex = computed(() => ({ sagittal: 0, coronal: 1, axial: 2 })[axis.va
 const axisKey = computed(() => ['x', 'y', 'z'][axisIndex.value])
 const slice = computed({ get: () => cursor[axisKey.value], set: (value) => { cursor[axisKey.value] = Number(value) } })
 const maximum = computed(() => info.value ? info.value.shape[axisIndex.value] - 1 : 0)
-const groups = computed(() => {
-  const result = {}
-  const search = query.value.trim().toLowerCase()
-  for (const entry of cases.value) {
-    if (search && !entry.case_id.toLowerCase().includes(search)) continue
-    ;(result[entry.category] ??= []).push(entry)
-  }
-  return result
+const categories = computed(() => {
+  const counts = new Map()
+  for (const entry of cases.value) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1)
+  return counts
 })
-const visibleCount = computed(() => Object.values(groups.value).reduce((sum, list) => sum + list.length, 0))
+const filteredCases = computed(() => {
+  const search = query.value.trim().toLowerCase()
+  return cases.value.filter(entry => (!categoryFilter.value || entry.category === categoryFilter.value) && entry.case_id.toLowerCase().includes(search))
+})
 let selectionVersion = 0
 
 async function api(path) {
@@ -62,6 +69,7 @@ async function loadDataset() {
   selected.value = ''
   cases.value = []
   query.value = ''
+  categoryFilter.value = ''
   try {
     const entries = await api(`/api/datasets/${dataset.value}/cases`)
     if (version !== selectionVersion) return
@@ -98,17 +106,7 @@ async function loadCase() {
   }
 }
 function onKey(event) {
-  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return
-  if (['+', '=', '-', '0'].includes(event.key)) {
-    event.preventDefault()
-    if (event.key === '0') resetView()
-    else zoom.value = Math.max(0.25, Math.min(8, zoom.value * (event.key === '-' ? 1 / 1.1 : 1.1)))
-    return
-  }
-  if (['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(event.key)) {
-    event.preventDefault()
-    step(['ArrowUp', 'ArrowRight'].includes(event.key) ? 1 : -1)
-  }
+  if (props.active && info.value) handleWorkspaceKey(event, step, factor => { zoom.value = Math.max(0.25, Math.min(8, zoom.value * factor)) }, resetView)
 }
 watch(dataset, loadDataset)
 watch(selected, loadCase)
@@ -124,43 +122,34 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand"><Scan :size="23" :stroke-width="1.6" /><strong>MRI Viewer</strong></div>
-      <select v-model="dataset" aria-label="数据集" class="dataset-select">
-        <option v-for="entry in datasets" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
-      </select>
-      <div class="topbar-space"></div>
-      <select v-model="axis" aria-label="观察方向" class="axis-select"><option value="axial">轴位</option><option value="coronal">冠状位</option><option value="sagittal">矢状位</option></select>
-      <button class="icon-button" :class="{ active: crosshair }" @click="crosshair = !crosshair" aria-label="切换十字定位线" title="十字定位线"><Crosshair :size="18" /></button>
-      <button class="reset-button" @click="resetView" aria-label="重置视图" title="重置视图"><RotateCcw :size="16" /><span>重置视图</span></button>
-    </header>
-    <aside class="sidebar">
-      <div class="sidebar-heading"><h1>病例</h1><span>{{ cases.length }}</span></div>
-      <label class="search-box"><Search :size="17" /><input v-model="query" type="search" placeholder="搜索病例" aria-label="搜索病例" /></label>
-      <div class="case-list">
-        <section v-for="(entries, category) in groups" :key="category" class="case-group">
-          <div class="group-title"><span>{{ category }}</span><span>{{ entries.length }}</span></div>
-          <button v-for="entry in entries" :key="entry.key" class="case-button" :class="{ selected: selected === entry.key }" :title="entry.case_id" @click="selected = entry.key">{{ entry.case_id }}</button>
-        </section>
-        <div v-if="!busy && visibleCount === 0" class="empty-list">没有匹配的病例</div>
-      </div>
-      <div class="sidebar-bottom"><span class="readonly-dot"></span>只读浏览<span>NIfTI</span></div>
-    </aside>
+  <div class="viewer-layout">
+    <Teleport v-if="active" defer to="#workspace-tools">
+      <WorkspaceTools v-model:dataset="dataset" v-model:axis="axis" v-model:crosshair="crosshair" :datasets="datasets" dataset-label="数据集" @reset="resetView" />
+    </Teleport>
+    <button v-if="sidebar" class="sidebar-backdrop" type="button" aria-label="收起病例栏" tabindex="-1" @click="$emit('close-sidebar')"></button>
+    <Transition name="sidebar-slide">
+      <CaseSidebar v-if="sidebar" v-model:query="query" :entries="filteredCases" :selected="selected" :busy="busy" @select="selected = $event">
+        <template #filter>
+          <select v-if="categories.size" v-model="categoryFilter" aria-label="病例分类">
+            <option value="">全部分类 ({{ cases.length }})</option>
+            <option v-for="[category, count] in categories" :key="category" :value="category">{{ category }} ({{ count }})</option>
+          </select>
+        </template>
+        <template #stats>共 {{ filteredCases.length }} / {{ cases.length }} 例</template>
+        <template #entry="{ entry }"><span v-if="!categoryFilter" class="case-category" :title="entry.category">{{ entry.category }}</span></template>
+        <template #empty><span>当前数据集没有病例</span></template>
+      </CaseSidebar>
+    </Transition>
     <main class="workspace">
-      <div v-if="error" role="alert" class="workspace-state error-state"><AlertCircle :size="26" /><strong>无法读取病例</strong><span>{{ error }}</span><button @click="selected ? loadCase() : loadDataset()">重新加载</button></div>
-      <div v-else-if="!info" class="workspace-state"><LoaderCircle v-if="busy" :size="26" class="spin" /><span>{{ busy ? '正在读取病例…' : '选择一个病例开始浏览' }}</span></div>
-      <div v-else class="image-grid">
+      <div v-if="error" role="alert" class="notice"><AlertCircle :size="16" /><span>{{ error }}</span><button @click="selected ? loadCase() : loadDataset()">重试</button></div>
+      <div v-if="info" class="image-grid">
         <ImagePane v-for="pane in panes" :key="`${dataset}-${selected}-${pane.id}`" :dataset="dataset" :case-key="selected" :info="info" :axis="axis" :index="slice" :cursor="cursor" :crosshair="crosshair" :zoom="zoom" :pan="pan" v-model:modality="pane.modality" v-model:channel="pane.channel" @step="step" @zoom="zoom = $event" @pan="setPan" @cursor="setCursor" />
       </div>
-      <footer class="slice-bar">
-        <div class="slice-label">切片 <strong>{{ info ? slice + 1 : '—' }}</strong><span>/ {{ info ? maximum + 1 : '—' }}</span></div>
-        <button class="icon-button" aria-label="上一张切片" :disabled="!info || slice === 0" @click="step(-1)"><ChevronLeft :size="18" /></button>
-        <input v-model.number="slice" aria-label="切片位置" class="slice-slider" type="range" min="0" :max="maximum" :disabled="!info" />
-        <button class="icon-button" aria-label="下一张切片" :disabled="!info || slice === maximum" @click="step(1)"><ChevronRight :size="18" /></button>
-        <span class="zoom-value">{{ Math.round(zoom * 100) }}%</span>
-        <span class="interaction-hint">滚轮切片 · Ctrl + 滚轮缩放 · 拖动平移</span>
-      </footer>
+      <div v-else class="workspace-state">
+        <span v-if="busy" class="loading-indicator" role="status"><LoaderCircle :size="15" class="spin" />正在加载影像…</span>
+        <template v-else-if="!error"><Scan :size="24" /><span>选择一个病例开始浏览</span></template>
+      </div>
+      <SliceBar v-model="slice" :ready="Boolean(info)" :maximum="maximum" :zoom="zoom" @step="step" @reset="resetView" />
     </main>
   </div>
 </template>

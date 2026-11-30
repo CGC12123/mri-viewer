@@ -1,7 +1,8 @@
 import uvicorn
-
-from backend.app import CONFIG
-
+from backend.app import CONFIG, auth_manager
 
 if __name__ == "__main__":
-    uvicorn.run("backend.app:app", host=CONFIG["host"], port=CONFIG["port"], access_log=False)
+    host = CONFIG.get("host", "127.0.0.1")
+    port = int(CONFIG.get("port", 8765))
+    auth_manager.check_remote_auth_safety(host)
+    uvicorn.run("backend.app:app", host=host, port=port, access_log=False)

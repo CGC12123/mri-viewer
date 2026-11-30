@@ -1,0 +1,41 @@
+{
+  "datasets": [
+    {
+      "id": "curated",
+      "name": "Example Dataset",
+      "root": "/path/to/data/reference"
+    }
+  ],
+  "inference_sources": [
+    {
+      "id": "baseline",
+      "name": "Baseline Model",
+      "root": "/path/to/runs/baseline/inference"
+    }
+  ],
+  "browse_roots": [
+    "/path/to/data",
+    "/path/to/runs"
+  ],
+  "host": "127.0.0.1",
+  "port": 8765,
+  "auth": {
+    "mode": "none",
+    "allow_unauthenticated_remote": false,
+    "session_ttl_hours": 168,
+    "cookie_secure": false,
+    "password_hash": "",
+    "users": [
+      {
+        "username": "admin",
+        "password_hash": "scrypt$...generate via: python -m backend.auth hash-password...",
+        "role": "admin"
+      },
+      {
+        "username": "reviewer",
+        "password_hash": "scrypt$...generate via: python -m backend.auth hash-password...",
+        "role": "reviewer"
+      }
+    ]
+  }
+}

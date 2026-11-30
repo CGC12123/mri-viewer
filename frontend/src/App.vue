@@ -1,10 +1,12 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Columns3, LayoutGrid, PanelLeftClose, PanelLeftOpen, Type } from '@lucide/vue'
+import { computed, onMounted, onUnmounted, provide, reactive, ref } from 'vue'
+import { Columns3, LayoutGrid, LoaderCircle, LogOut, PanelLeftClose, PanelLeftOpen, Shield, Type, User } from '@lucide/vue'
 import AnchoredPopover from './AnchoredPopover.vue'
 import Comparison from './Comparison.vue'
 import DatasetViewer from './DatasetViewer.vue'
+import LoginView from './LoginView.vue'
 import { applyFontScale, fontScales } from './fontScale.js'
+import { clearSliceCache } from './sliceCache.js'
 
 const page = ref('review')
 const settings = ref(false)
@@ -12,8 +14,62 @@ const narrowScreen = window.matchMedia('(max-width: 959px)')
 const narrow = ref(narrowScreen.matches)
 const sidebar = ref(!narrow.value)
 const fontScale = ref(document.documentElement.dataset.fontScale)
-const fontLabel = computed(() => fontScales.find(option => option.key === fontScale.value).label)
+const fontLabel = computed(() => fontScales.find(option => option.key === fontScale.value)?.label ?? '标准')
 const sidebarLabel = computed(() => sidebar.value ? '收起病例栏' : '展开病例栏')
+
+const authReady = ref(false)
+const auth = reactive({
+  mode: 'none',
+  authenticated: false,
+  user: null,
+  get isAdmin() {
+    return this.mode === 'none' || this.user?.role === 'admin'
+  },
+  get isReviewer() {
+    return this.mode === 'none' || this.user?.role === 'admin' || this.user?.role === 'reviewer'
+  },
+})
+provide('auth', auth)
+
+const showLogin = computed(() => authReady.value && auth.mode !== 'none' && !auth.authenticated)
+
+function applyAuthStatus(status) {
+  auth.mode = status.mode || 'none'
+  auth.authenticated = Boolean(status.authenticated)
+  auth.user = status.user || null
+}
+
+async function checkAuth() {
+  try {
+    const response = await fetch('/api/auth/status')
+    if (response.ok) applyAuthStatus(await response.json())
+    else applyAuthStatus({ mode: 'none', authenticated: true, user: { username: 'local', role: 'admin' } })
+  } catch {
+    applyAuthStatus({ mode: 'none', authenticated: true, user: { username: 'local', role: 'admin' } })
+  } finally {
+    authReady.value = true
+  }
+}
+
+function handleAuthenticated(status) {
+  clearSliceCache()
+  applyAuthStatus(status)
+}
+
+function handleAuthExpired() {
+  if (auth.mode !== 'none') {
+    clearSliceCache()
+    auth.authenticated = false
+    auth.user = null
+  }
+}
+
+async function logout() {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null)
+  clearSliceCache()
+  auth.authenticated = false
+  auth.user = null
+}
 
 function handleWidth(event) {
   narrow.value = event.matches
@@ -41,11 +97,24 @@ function changeFontScale(value) {
   fontScale.value = value
 }
 
-onMounted(() => narrowScreen.addEventListener('change', handleWidth))
-onUnmounted(() => narrowScreen.removeEventListener('change', handleWidth))
+onMounted(() => {
+  narrowScreen.addEventListener('change', handleWidth)
+  window.addEventListener('viewer-auth-expired', handleAuthExpired)
+  checkAuth()
+})
+onUnmounted(() => {
+  narrowScreen.removeEventListener('change', handleWidth)
+  window.removeEventListener('viewer-auth-expired', handleAuthExpired)
+})
 </script>
 <template>
-  <div class="app-shell">
+  <div v-if="!authReady" class="app-shell">
+    <div class="workspace-state">
+      <span class="loading-indicator" role="status"><LoaderCircle :size="15" class="spin" />正在初始化工作台…</span>
+    </div>
+  </div>
+  <LoginView v-else-if="showLogin" :mode="auth.mode" @authenticated="handleAuthenticated" />
+  <div v-else class="app-shell">
     <header class="topbar">
       <div class="toolbar-start">
         <button type="button" class="icon-button sidebar-toggle" :aria-label="sidebarLabel" :title="sidebarLabel" :aria-expanded="sidebar" @click="toggleSidebar">
@@ -66,7 +135,7 @@ onUnmounted(() => narrowScreen.removeEventListener('change', handleWidth))
         <AnchoredPopover label="界面字体大小" panel-class="font-popover">
           <template #trigger="{ id, open }">
             <button type="button" class="tool-button font-button" :aria-controls="open ? id : undefined" :aria-expanded="open" :aria-label="`字号：${fontLabel}`" :title="`字号：${fontLabel}`">
-              <Type :size="16" /><span>字号</span><small>{{ fontLabel }}</small>
+              <Type :size="16" /><span class="font-label-text">字号</span><small>{{ fontLabel }}</small>
             </button>
           </template>
           <h2>界面字体大小</h2>
@@ -76,6 +145,13 @@ onUnmounted(() => narrowScreen.removeEventListener('change', handleWidth))
             <span :style="{ fontSize: `${option.size}px` }" aria-hidden="true">Aa 病例</span>
           </label>
         </AnchoredPopover>
+        <div v-if="auth.mode !== 'none' && auth.authenticated" class="user-chip" :title="`当前账号：${auth.user?.username} (${auth.user?.role})`">
+          <Shield v-if="auth.isAdmin" :size="13" /><User v-else :size="13" />
+          <span class="user-name">{{ auth.user?.username }}</span>
+          <button type="button" class="icon-button user-logout" aria-label="退出登录" title="退出登录" @click="logout">
+            <LogOut :size="14" />
+          </button>
+        </div>
       </div>
     </header>
     <DatasetViewer v-show="page === 'review'" :active="page === 'review'" :sidebar="sidebar" @close-sidebar="sidebar = false" />
